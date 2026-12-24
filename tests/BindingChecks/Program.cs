@@ -58,6 +58,29 @@ Check(BindingText.MatchesDevice(noGuid, DeviceKind.Joystick, Guid.NewGuid().ToSt
 Check(BindingText.UniqueMatch(new[] { "a", "a", "b" }, x => x == "a") == -1 && BindingText.UniqueMatch(new[] { "a", "a", "b" }, x => x == "b") == 2, "identical devices stay ambiguous");
 
 // Capture rules.
+var keyboard = new KeyboardCapture();
+BindingRow? Press(KeyCode key, KeyModifiers flags = KeyModifiers.None) => keyboard.Observe(key, true, flags);
+BindingRow? Release(KeyCode key, KeyModifiers flags = KeyModifiers.None) => keyboard.Observe(key, false, flags);
+var tap = Press(KeyCode.K);
+Check(Release(KeyCode.K) == null && tap != null && BindingText.Format(tap) == "K", "a tap between layouts captures once");
+keyboard.Clear();
+Check(Press(KeyCode.None) == null && Press(KeyCode.Escape) == null && Press(KeyCode.Mouse0) == null && Press(KeyCode.JoystickButton0) == null, "character-only events, Escape and other devices cannot become keys");
+keyboard.AlreadyHeld(KeyCode.K);
+Check(Press(KeyCode.K) == null && Release(KeyCode.K) == null && Press(KeyCode.K)?.Key == KeyCode.K, "auto-repeat of a key held before capture needs release");
+keyboard.Clear();
+Check(Press(KeyCode.LeftControl) == null && Press(KeyCode.RightShift) == null && Press(KeyCode.None) == null, "modifiers wait for the main key");
+var chord = Press(KeyCode.F7, KeyModifiers.Alt);
+Check(chord != null && BindingText.Format(chord) == "Ctrl+Shift+Alt+F7" && Release(KeyCode.LeftControl) == null, "key events and event flags combine without a second binding on release");
+keyboard.Clear();
+Check(Press(KeyCode.RightControl) == null && Press(KeyCode.RightControl) == null, "modifier repeat waits for release");
+var solo = Release(KeyCode.RightControl, KeyModifiers.Ctrl);
+Check(solo != null && BindingText.Format(solo) == "RightControl", "a standalone modifier keeps its side and excludes its own flag");
+keyboard.Clear();
+keyboard.AlreadyHeld(KeyCode.LeftAlt);
+Check(Release(KeyCode.LeftAlt) == null && Press(KeyCode.LeftShift) == null, "an initially held modifier cannot bind on release");
+keyboard.Clear();
+Check(Release(KeyCode.LeftShift) == null && Press(KeyCode.K)?.Modifiers == KeyModifiers.None, "cancel clears the modifier before the next capture");
+
 Check(BindingText.CaptureAxisSign(.8f, .9f) == 0 && BindingText.CaptureAxisSign(0f, .59f) == 0 && BindingText.CaptureAxisSign(0f, .6f) == 1 && BindingText.CaptureAxisSign(-1f, .6f) == 1 && BindingText.CaptureAxisSign(0f, -.6f) == -1 && BindingText.CaptureAxisSign(float.NaN, 1f) == 0, "axis capture needs a fresh direction");
 var edges = new CaptureButtonEdges();
 Check(!edges.Observe(1, true, false) && !edges.Observe(1, true, true) && edges.Observe(2, true, true) && !edges.Observe(2, true, true), "capture takes a fresh button beside a held one");

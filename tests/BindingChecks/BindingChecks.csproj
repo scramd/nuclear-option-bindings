@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/NuclearBindings/BindingRow.cs" Link="Production/BindingRow.cs" />
+    <Compile Include="../../src/NuclearBindings/KeyboardCapture.cs" Link="Production/KeyboardCapture.cs" />
     <Compile Include="../../src/NuclearBindings/BindingMigration.cs" Link="Production/BindingMigration.cs" />
     <PackageReference Include="BepInEx.BaseLib" Version="5.4.21" />
     <!-- KeyCode only: an enum, so no Unity engine code runs. -->

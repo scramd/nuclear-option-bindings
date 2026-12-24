@@ -12,6 +12,8 @@ Each action is one setting. It lists the bound controls by name, each with **Rem
 
 **Add binding** listens to every device at once for 15 seconds. Escape, closing F1 or losing focus cancels it.
 
+The editor reads Unity's key press and release events directly in the F1 window. This catches quick taps even when ConfigurationManager resets the polled input state. During gameplay the mod continues to check the held keys through Unity input.
+
 | The player presses | Stored as | Shown as |
 | --- | --- | --- |
 | A key, with Ctrl, Shift or Alt held for a combination | `Ctrl+F7` | Ctrl + F7 |
@@ -97,7 +99,7 @@ Everything except one check is independent of Nuclear Option: the game's menu, c
 dotnet run --project tests/BindingChecks -c Release
 ```
 
-These logic checks cover the row format, the conversions from `KeyboardShortcut` text and real BepInEx configuration files. They need no game files, and CI runs them on every push. `tests/CompileCheck` compiles every file against your own game install (see the comment in its project file); CI cannot run it. Neither check proves that a press reaches a mod in the game. The fired log line shows that.
+These logic checks cover keyboard capture, the row format, the conversions from `KeyboardShortcut` text and real BepInEx configuration files. They need no game files, and CI runs them on every push. `tests/CompileCheck` compiles every file against your own game install (see the comment in its project file). CI cannot run it. Neither check proves that a press reaches a mod in the game. The fired log line shows that.
 
 ## License
 

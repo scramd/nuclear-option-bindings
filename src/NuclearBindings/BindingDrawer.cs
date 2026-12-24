@@ -12,7 +12,7 @@ namespace NuclearBindings
     internal sealed class BindingDrawer
     {
         private const float CaptureSeconds = 15f;
-        private static readonly KeyCode[] Keys = BuildKeys();
+        private static readonly KeyCode[] Keys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
 
         private sealed class JoystickCapture
         {
@@ -24,10 +24,11 @@ namespace NuclearBindings
         }
 
         private readonly InputBinding binding;
-        private readonly CaptureButtonEdges keys = new CaptureButtonEdges();
+        private readonly KeyboardCapture keyboard = new KeyboardCapture();
+        private readonly CaptureButtonEdges mouse = new CaptureButtonEdges();
         private readonly Dictionary<Controller, JoystickCapture> joysticks = new Dictionary<Controller, JoystickCapture>();
-        private bool capturing, requestedCapture, requestedCancel, otherKeySincePress;
-        private KeyCode pendingModifier = KeyCode.None;
+        private bool capturing, requestedCapture, requestedCancel;
+        private BindingRow? capturedKey;
         private float deadline, lastDraw = -10f;
         private int tickFrame = -1;
         private string status = "", capturedConfiguration = "";
@@ -37,23 +38,29 @@ namespace NuclearBindings
         internal BindingDrawer(InputBinding binding) { this.binding = binding; }
         internal bool Capturing => capturing;
 
-        private static KeyCode[] BuildKeys()
+        private void ReadKey(Event input)
         {
-            var result = new List<KeyCode>();
-            foreach (KeyCode key in Enum.GetValues(typeof(KeyCode)))
+            if (input.type != EventType.KeyDown && input.type != EventType.KeyUp) return;
+            bool down = input.type == EventType.KeyDown;
+            if (input.keyCode == KeyCode.Escape && down) requestedCancel = true;
+            else if (capturedKey == null)
             {
-                // Left/right click operate F1 itself; Escape cancels; joystick keys are read through Rewired.
-                if (key == KeyCode.None || key == KeyCode.Mouse0 || key == KeyCode.Mouse1 || key == KeyCode.Escape || key >= KeyCode.JoystickButton0) continue;
-                if (!result.Contains(key)) result.Add(key);
+                var flags = KeyModifiers.None;
+                if (input.control) flags |= KeyModifiers.Ctrl;
+                if (input.shift) flags |= KeyModifiers.Shift;
+                if (input.alt) flags |= KeyModifiers.Alt;
+                capturedKey = keyboard.Observe(input.keyCode, down, flags);
             }
-            return result.ToArray();
+            input.Use();
         }
 
         private void Label(string text) => GUILayout.Label(text, wrappedLabel!);
 
         internal void Draw(ConfigEntryBase _)
         {
-            // Mutate settings and sample devices once per frame, before this drawer's layout.
+            // ConfigurationManager resets Unity input while F1 is open. Read key events
+            // as they arrive, but only change the rows during layout.
+            if (capturing) ReadKey(Event.current);
             if (Event.current.type == EventType.Layout && tickFrame != Time.frameCount)
             {
                 tickFrame = Time.frameCount;
@@ -133,8 +140,8 @@ namespace NuclearBindings
             if (!Application.isFocused || !InputContext.ConfigurationWindowOpen() || Time.realtimeSinceStartup - lastDraw > 1f)
             { Cancel("Capture cancelled: the settings window closed or lost focus."); return; }
             if (Time.realtimeSinceStartup >= deadline) { Cancel("Nothing was pressed in " + (int)CaptureSeconds + " seconds. Select Add binding to try again."); return; }
-            if (Input.GetKeyDown(KeyCode.Escape)) { Cancel("Capture cancelled."); return; }
-            if (TickKeys()) return;
+            if (capturedKey != null) { Save(capturedKey, null); return; }
+            if (TickMouse()) return;
             TickJoysticks();
         }
 
@@ -143,9 +150,14 @@ namespace NuclearBindings
             if (!Application.isFocused || !InputContext.ConfigurationWindowOpen()) return;
             capturing = true; status = ""; capturedConfiguration = binding.Entry.Value;
             deadline = Time.realtimeSinceStartup + CaptureSeconds;
-            keys.Clear(); pendingModifier = KeyCode.None; otherKeySincePress = false;
+            keyboard.Clear(); mouse.Clear(); capturedKey = null;
             // Keys already held when capture starts must be released and pressed again.
-            foreach (var key in Keys) keys.Observe((int)key, Input.GetKey(key), false);
+            var device = ReInput.isReady ? ReInput.controllers.Keyboard : null;
+            foreach (var key in Keys)
+                if (key > KeyCode.None && key < KeyCode.Mouse0 && (Input.GetKey(key) || (device != null && device.GetKey(key))))
+                    keyboard.AlreadyHeld(key);
+            for (var key = KeyCode.Mouse2; key <= KeyCode.Mouse6; key++)
+                mouse.Observe((int)key, Input.GetKey(key), false);
             joysticks.Clear();
             if (ReInput.isReady) foreach (var joystick in ReInput.controllers.Joysticks) joysticks[joystick] = Start(joystick);
         }
@@ -162,30 +174,14 @@ namespace NuclearBindings
             return state;
         }
 
-        // Keyboard keys and mouse buttons 3-7. A modifier alone binds when released untouched.
-        private bool TickKeys()
+        // Left and right click operate F1 itself.
+        private bool TickMouse()
         {
-            foreach (var key in Keys)
+            for (var key = KeyCode.Mouse2; key <= KeyCode.Mouse6; key++)
             {
-                bool down = Input.GetKey(key);
-                if (!keys.Observe((int)key, down, true)) continue;
-                if (BindingText.ModifierOf(key) != KeyModifiers.None)
-                {
-                    if (pendingModifier == KeyCode.None) { pendingModifier = key; otherKeySincePress = false; }
-                    continue;
-                }
-                otherKeySincePress = true;
-                Save(new BindingRow { Kind = RowKind.Key, Key = key, Modifiers = BindingInput.HeldModifiers(key) }, null);
+                if (!mouse.Observe((int)key, Input.GetKey(key), true)) continue;
+                Save(new BindingRow { Kind = RowKind.Key, Key = key, Modifiers = keyboard.Modifiers | BindingInput.HeldModifiers() }, null);
                 return true;
-            }
-            if (pendingModifier != KeyCode.None && !Input.GetKey(pendingModifier))
-            {
-                var key = pendingModifier; pendingModifier = KeyCode.None;
-                if (!otherKeySincePress)
-                {
-                    Save(new BindingRow { Kind = RowKind.Key, Key = key, Modifiers = BindingInput.HeldModifiers(key) }, null);
-                    return true;
-                }
             }
             return false;
         }
@@ -271,7 +267,7 @@ namespace NuclearBindings
         internal void Cancel(string message = "")
         {
             capturing = false; requestedCapture = false; requestedCancel = false;
-            keys.Clear(); joysticks.Clear(); pendingModifier = KeyCode.None;
+            keyboard.Clear(); mouse.Clear(); joysticks.Clear(); capturedKey = null;
             status = message;
         }
     }
