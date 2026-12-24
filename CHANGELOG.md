@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-24)
+
+- Fixes keyboard capture in Configuration Manager. Add binding now reads key presses and releases directly from the F1 window, including quick taps, combinations and standalone modifiers. Existing bindings keep their saved format.
+
 ## 0.1.1 (2026-11-14)
 
 - Shorter help text under each binding setting. It no longer tells the player to open F1, because they read it there.
